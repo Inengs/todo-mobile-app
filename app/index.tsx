@@ -119,6 +119,20 @@ export default function HomeScreen() {
     </TouchableOpacity>
   );
 
+  // Add error handling
+  if (todos === undefined) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={theme.primary} />
+          <Text style={{ color: theme.text, marginTop: 16 }}>
+            Connecting to Convex...
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar

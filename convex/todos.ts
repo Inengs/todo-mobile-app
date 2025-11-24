@@ -6,7 +6,11 @@ import { mutation, query } from "./_generated/server";
 // Get all todos
 export const getTodos = query({
   handler: async (ctx) => {
-    const todos = await ctx.db.query("todos").order("desc").collect();
+    const todos = await ctx.db
+      .query("todos")
+      .withIndex("by_created_at")
+      .order("desc")
+      .collect();
 
     return todos.sort((a, b) => a.order - b.order);
   },

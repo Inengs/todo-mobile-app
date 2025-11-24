@@ -1,0 +1,1521 @@
+I want you to debug this project and check any errors, it is supposed to be a basic todo app. 
+
+I also want you to give me a step by step guide to test it and build it so i can add it to my resume. also please give me all relevant full code snippets.
+
+Also a good readme for the project, for readers.
+
+app/_layout.tsx
+import { Stack } from "expo-router";
+import { ConvexProvider, ConvexReactClient } from "convex/react";
+import { ThemeProvider } from "../contexts/ThemeContext";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import Constants from "expo-constants";
+
+// Get the Convex URL with fallback
+const CONVEX_URL =
+  Constants.expoConfig?.extra?.convexUrl ||
+  process.env.EXPO_PUBLIC_CONVEX_URL ||
+  "https://capable-jay-888.convex.cloud";
+
+console.log("Convex URL:", CONVEX_URL); // For debugging
+
+const convex = new ConvexReactClient(CONVEX_URL, {
+  unsavedChangesWarning: false,
+});
+
+export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ConvexProvider client={convex}>
+        <ThemeProvider>
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="index" />
+          </Stack>
+        </ThemeProvider>
+      </ConvexProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+
+app/index.tsx
+// app/index.tsx
+import React, { useState, useMemo } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  FlatList,
+  ActivityIndicator,
+  TouchableOpacity,
+  StatusBar,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { useMutation, useQuery } from "convex/react";
+import { api } from "../convex/_generated/api";
+import { useTheme } from "../contexts/ThemeContext";
+import { SPACING, FONT_SIZES, BORDER_RADIUS } from "../constants/theme";
+import { TodoInput } from "../components/TodoInput";
+import { TodoItem } from "../components/TodoItem";
+import { SearchBar } from "../components/SearchBar";
+import { EmptyState } from "../components/EmptyState";
+import { ThemeToggle } from "../components/ThemeToggle";
+import { Todo, FilterType } from "../types";
+import { Id } from "../convex/_generated/dataModel";
+
+export default function HomeScreen() {
+  const { theme, isDark } = useTheme();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filter, setFilter] = useState<FilterType>("all");
+
+  // Convex hooks
+  const todos =
+    useQuery(api.todos.searchTodos, { searchTerm: searchQuery }) || [];
+  const createTodo = useMutation(api.todos.createTodo);
+  const updateTodo = useMutation(api.todos.updateTodo);
+  const toggleTodo = useMutation(api.todos.toggleTodo);
+  const deleteTodo = useMutation(api.todos.deleteTodo);
+
+  const [isAdding, setIsAdding] = useState(false);
+
+  // Filter todos
+  const filteredTodos = useMemo(() => {
+    switch (filter) {
+      case "active":
+        return todos.filter((todo: Todo) => !todo.completed);
+      case "completed":
+        return todos.filter((todo: Todo) => todo.completed);
+      default:
+        return todos;
+    }
+  }, [todos, filter]);
+
+  // Stats
+  const stats = useMemo(() => {
+    const total = todos.length;
+    const completed = todos.filter((t: Todo) => t.completed).length;
+    const active = total - completed;
+    return { total, completed, active };
+  }, [todos]);
+
+  const handleAddTodo = async (title: string, description?: string) => {
+    setIsAdding(true);
+    try {
+      await createTodo({ title, description });
+    } catch (error) {
+      console.error("Error creating todo:", error);
+    } finally {
+      setIsAdding(false);
+    }
+  };
+
+  const handleToggleTodo = async (id: Id<"todos">) => {
+    try {
+      await toggleTodo({ id });
+    } catch (error) {
+      console.error("Error toggling todo:", error);
+    }
+  };
+
+  const handleDeleteTodo = async (id: Id<"todos">) => {
+    try {
+      await deleteTodo({ id });
+    } catch (error) {
+      console.error("Error deleting todo:", error);
+    }
+  };
+
+  const handleEditTodo = async (
+    id: Id<"todos">,
+    title: string,
+    description?: string
+  ) => {
+    try {
+      await updateTodo({ id, title, description });
+    } catch (error) {
+      console.error("Error updating todo:", error);
+    }
+  };
+
+  const renderFilterButton = (filterType: FilterType, label: string) => (
+    <TouchableOpacity
+      onPress={() => setFilter(filterType)}
+      style={[
+        styles.filterButton,
+        {
+          backgroundColor:
+            filter === filterType ? theme.primary : theme.cardBackground,
+          borderColor: filter === filterType ? theme.primary : theme.border,
+        },
+      ]}
+    >
+      <Text
+        style={[
+          styles.filterText,
+          { color: filter === filterType ? "#FFFFFF" : theme.text },
+        ]}
+      >
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+
+  // Add error handling
+  if (todos === undefined) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={theme.primary} />
+          <Text style={{ color: theme.text, marginTop: 16 }}>
+            Connecting to Convex...
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <StatusBar
+        barStyle={isDark ? "light-content" : "dark-content"}
+        backgroundColor={theme.background}
+      />
+
+      {/* Header with gradient */}
+      <LinearGradient
+        colors={[theme.gradient1, theme.gradient2]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.header}
+      >
+        <View style={styles.headerContent}>
+          <View>
+            <Text style={styles.title}>TODO</Text>
+            <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
+              {stats.active} active • {stats.completed} completed
+            </Text>
+          </View>
+          <ThemeToggle />
+        </View>
+      </LinearGradient>
+
+      {/* Main content */}
+      <View style={styles.content}>
+        <TodoInput onAddTodo={handleAddTodo} isLoading={isAdding} />
+
+        <SearchBar
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search todos..."
+        />
+
+        {/* Filter buttons */}
+        <View style={styles.filterContainer}>
+          {renderFilterButton("all", `All (${stats.total})`)}
+          {renderFilterButton("active", `Active (${stats.active})`)}
+          {renderFilterButton("completed", `Completed (${stats.completed})`)}
+        </View>
+
+        {/* Todo list */}
+        {todos === undefined ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={theme.primary} />
+          </View>
+        ) : filteredTodos.length === 0 ? (
+          <EmptyState
+            message={
+              searchQuery
+                ? "No todos found"
+                : filter === "active"
+                  ? "No active todos"
+                  : filter === "completed"
+                    ? "No completed todos"
+                    : "No todos yet. Add one to get started!"
+            }
+            emoji={searchQuery ? "🔍" : filter === "completed" ? "✅" : "📝"}
+          />
+        ) : (
+          <FlatList
+            data={filteredTodos}
+            keyExtractor={(item: Todo) => item._id}
+            renderItem={({ item }) => (
+              <TodoItem
+                todo={item}
+                onToggle={handleToggleTodo}
+                onDelete={handleDeleteTodo}
+                onEdit={handleEditTodo}
+              />
+            )}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  header: {
+    paddingTop: SPACING.xxxl + 20,
+    paddingBottom: SPACING.xxl,
+    paddingHorizontal: SPACING.lg,
+  },
+  headerContent: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  title: {
+    fontSize: FONT_SIZES.title,
+    fontWeight: "bold",
+    color: "#FFFFFF",
+    letterSpacing: 2,
+  },
+  subtitle: {
+    fontSize: FONT_SIZES.sm,
+    marginTop: SPACING.xs,
+    opacity: 0.9,
+  },
+  content: {
+    flex: 1,
+    paddingTop: SPACING.lg,
+  },
+  filterContainer: {
+    flexDirection: "row",
+    paddingHorizontal: SPACING.lg,
+    marginBottom: SPACING.lg,
+    gap: SPACING.sm,
+  },
+  filterButton: {
+    flex: 1,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    borderRadius: BORDER_RADIUS.md,
+    alignItems: "center",
+    borderWidth: 1,
+  },
+  filterText: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: "600",
+  },
+  listContent: {
+    paddingBottom: SPACING.xxl,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+});
+
+
+components/EmptyState.tsx
+// components/EmptyState.tsx
+
+import React from "react";
+import { View, Text, StyleSheet } from "react-native";
+import { useTheme } from "../contexts/ThemeContext";
+import { SPACING, FONT_SIZES } from "../constants/theme";
+
+interface EmptyStateProps {
+  message?: string;
+  emoji?: string;
+}
+
+export const EmptyState: React.FC<EmptyStateProps> = ({
+  message = "No todos yet. Add one to get started!",
+  emoji = "📝",
+}) => {
+  const { theme } = useTheme();
+
+  return (
+    <View style={styles.container}>
+      <Text style={styles.emoji}>{emoji}</Text>
+      <Text style={[styles.message, { color: theme.textSecondary }]}>
+        {message}
+      </Text>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingVertical: SPACING.xxxl * 2,
+    paddingHorizontal: SPACING.xxl,
+  },
+  emoji: {
+    fontSize: 64,
+    marginBottom: SPACING.lg,
+  },
+  message: {
+    fontSize: FONT_SIZES.md,
+    textAlign: "center",
+    lineHeight: 22,
+  },
+});
+
+
+components/SearchBar.tsx
+// components/SearchBar.tsx
+
+import React from "react";
+import {
+  View,
+  TextInput,
+  StyleSheet,
+  TouchableOpacity,
+  Text,
+} from "react-native";
+import { useTheme } from "../contexts/ThemeContext";
+import { SPACING, FONT_SIZES, BORDER_RADIUS } from "../constants/theme";
+
+interface SearchBarProps {
+  value: string;
+  onChangeText: (text: string) => void;
+  placeholder?: string;
+}
+
+export const SearchBar: React.FC<SearchBarProps> = ({
+  value,
+  onChangeText,
+  placeholder = "Search todos...",
+}) => {
+  const { theme } = useTheme();
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.cardBackground }]}>
+      <View style={styles.searchIcon}>
+        <Text style={{ color: theme.textSecondary, fontSize: 18 }}>🔍</Text>
+      </View>
+
+      <TextInput
+        style={[
+          styles.input,
+          {
+            color: theme.text,
+            flex: 1,
+          },
+        ]}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={theme.placeholderText}
+      />
+
+      {value.length > 0 && (
+        <TouchableOpacity
+          onPress={() => onChangeText("")}
+          style={styles.clearButton}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Text style={[styles.clearText, { color: theme.textSecondary }]}>
+            ✕
+          </Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderRadius: BORDER_RADIUS.lg,
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  searchIcon: {
+    marginRight: SPACING.sm,
+  },
+  input: {
+    fontSize: FONT_SIZES.md,
+    padding: 0,
+  },
+  clearButton: {
+    padding: SPACING.xs,
+    marginLeft: SPACING.sm,
+  },
+  clearText: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: "600",
+  },
+});
+
+
+components/ThemeToggle.tsx
+// components/ThemeToggle.tsx
+
+import React, { useEffect } from "react";
+import { TouchableOpacity, StyleSheet, View } from "react-native";
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  interpolate,
+} from "react-native-reanimated";
+import { useTheme } from "../contexts/ThemeContext";
+import * as Haptics from "expo-haptics";
+
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+
+export const ThemeToggle: React.FC = () => {
+  const { toggleTheme, isDark, theme } = useTheme();
+  const rotation = useSharedValue(isDark ? 1 : 0);
+
+  useEffect(() => {
+    rotation.value = withSpring(isDark ? 1 : 0, {
+      damping: 15,
+      stiffness: 150,
+    });
+  }, [isDark]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    return {
+      transform: [
+        {
+          rotate: `${interpolate(rotation.value, [0, 1], [0, 180])}deg`,
+        },
+      ],
+    };
+  });
+
+  const handlePress = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    toggleTheme();
+  };
+
+  return (
+    <AnimatedTouchable
+      onPress={handlePress}
+      style={[
+        styles.container,
+        { backgroundColor: theme.cardBackground },
+        animatedStyle,
+      ]}
+      activeOpacity={0.7}
+    >
+      <View style={styles.iconContainer}>
+        {isDark ? (
+          // Moon Icon
+          <View style={styles.moon}>
+            <View
+              style={[styles.moonCrater, { backgroundColor: theme.background }]}
+            />
+          </View>
+        ) : (
+          // Sun Icon
+          <View style={styles.sun}>
+            <View
+              style={[styles.sunCore, { backgroundColor: theme.primary }]}
+            />
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
+              <View
+                key={angle}
+                style={[
+                  styles.sunRay,
+                  { backgroundColor: theme.primary },
+                  {
+                    transform: [{ rotate: `${angle}deg` }, { translateY: -10 }],
+                  },
+                ]}
+              />
+            ))}
+          </View>
+        )}
+      </View>
+    </AnimatedTouchable>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    justifyContent: "center",
+    alignItems: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  iconContainer: {
+    width: 24,
+    height: 24,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  sun: {
+    width: 24,
+    height: 24,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  sunCore: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  sunRay: {
+    position: "absolute",
+    width: 2,
+    height: 6,
+    borderRadius: 1,
+  },
+  moon: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#FDB813",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  moonCrater: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    position: "absolute",
+    top: 4,
+    right: 4,
+  },
+});
+
+
+
+components/TodoInput.tsx
+// components/TodoInput.tsx
+
+import React, { useState } from "react";
+import {
+  View,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  Text,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+} from "react-native";
+import { useTheme } from "../contexts/ThemeContext";
+import { SPACING, FONT_SIZES, BORDER_RADIUS } from "../constants/theme";
+import * as Haptics from "expo-haptics";
+
+interface TodoInputProps {
+  onAddTodo: (title: string, description?: string) => void;
+  isLoading?: boolean;
+}
+
+export const TodoInput: React.FC<TodoInputProps> = ({
+  onAddTodo,
+  isLoading,
+}) => {
+  const { theme } = useTheme();
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [showDescription, setShowDescription] = useState(false);
+
+  const handleSubmit = () => {
+    if (title.trim()) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      onAddTodo(title.trim(), description.trim() || undefined);
+      setTitle("");
+      setDescription("");
+      setShowDescription(false);
+    }
+  };
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
+    >
+      <View
+        style={[styles.container, { backgroundColor: theme.cardBackground }]}
+      >
+        <View style={styles.inputContainer}>
+          <TextInput
+            style={[styles.input, { color: theme.text }]}
+            value={title}
+            onChangeText={setTitle}
+            placeholder="Add a new todo..."
+            placeholderTextColor={theme.placeholderText}
+            editable={!isLoading}
+            returnKeyType="done"
+            onSubmitEditing={handleSubmit}
+          />
+
+          {showDescription && (
+            <TextInput
+              style={[
+                styles.descriptionInput,
+                { color: theme.text, borderTopColor: theme.border },
+              ]}
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Add description (optional)"
+              placeholderTextColor={theme.placeholderText}
+              multiline
+              numberOfLines={2}
+              editable={!isLoading}
+            />
+          )}
+        </View>
+
+        <View style={styles.buttonContainer}>
+          {!showDescription && title.trim().length > 0 && (
+            <TouchableOpacity
+              onPress={() => setShowDescription(true)}
+              style={[styles.descButton, { borderColor: theme.border }]}
+              disabled={isLoading}
+            >
+              <Text
+                style={[styles.descButtonText, { color: theme.textSecondary }]}
+              >
+                + Description
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity
+            onPress={handleSubmit}
+            style={[
+              styles.addButton,
+              {
+                backgroundColor: title.trim() ? theme.primary : theme.border,
+              },
+            ]}
+            disabled={!title.trim() || isLoading}
+            activeOpacity={0.8}
+          >
+            {isLoading ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Text style={styles.addButtonText}>+</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+    </KeyboardAvoidingView>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    padding: SPACING.lg,
+    borderRadius: BORDER_RADIUS.lg,
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.lg,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  inputContainer: {
+    marginBottom: SPACING.md,
+  },
+  input: {
+    fontSize: FONT_SIZES.md,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: 0,
+  },
+  descriptionInput: {
+    fontSize: FONT_SIZES.sm,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: 0,
+    borderTopWidth: 1,
+    marginTop: SPACING.sm,
+    paddingTop: SPACING.md,
+    minHeight: 50,
+  },
+  buttonContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+  },
+  descButton: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: BORDER_RADIUS.md,
+    borderWidth: 1,
+    marginRight: SPACING.sm,
+  },
+  descButtonText: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: "500",
+  },
+  addButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  addButtonText: {
+    color: "#FFFFFF",
+    fontSize: 24,
+    fontWeight: "300",
+  },
+});
+
+
+components/TodoItem.tsx
+// components/TodoItem.tsx
+
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  TextInput,
+  Alert,
+} from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { useTheme } from "../contexts/ThemeContext";
+import { SPACING, FONT_SIZES, BORDER_RADIUS } from "../constants/theme";
+import { TodoItemProps } from "../types";
+import * as Haptics from "expo-haptics";
+
+export const TodoItem: React.FC<TodoItemProps> = ({
+  todo,
+  onToggle,
+  onDelete,
+  onEdit,
+}) => {
+  const { theme } = useTheme();
+  const [isEditing, setIsEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState(todo.title);
+  const [editDescription, setEditDescription] = useState(
+    todo.description || ""
+  );
+
+  const translateX = useSharedValue(0);
+  const scale = useSharedValue(1);
+
+  const panGesture = Gesture.Pan()
+    .onUpdate((e) => {
+      if (e.translationX < 0) {
+        translateX.value = e.translationX;
+      }
+    })
+    .onEnd((e) => {
+      if (e.translationX < -80) {
+        translateX.value = withSpring(-100);
+      } else {
+        translateX.value = withSpring(0);
+      }
+    });
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }, { scale: scale.value }],
+  }));
+
+  const handleToggle = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    scale.value = withSpring(0.95, {}, () => {
+      scale.value = withSpring(1);
+    });
+    onToggle(todo._id);
+  };
+
+  const handleDelete = () => {
+    Alert.alert("Delete Todo", "Are you sure you want to delete this todo?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          onDelete(todo._id);
+        },
+      },
+    ]);
+  };
+
+  const handleSaveEdit = () => {
+    if (editTitle.trim()) {
+      onEdit(todo._id, editTitle.trim(), editDescription.trim() || undefined);
+      setIsEditing(false);
+    }
+  };
+
+  const handleCancelEdit = () => {
+    setEditTitle(todo.title);
+    setEditDescription(todo.description || "");
+    setIsEditing(false);
+  };
+
+  return (
+    <View style={styles.wrapper}>
+      <GestureDetector gesture={panGesture}>
+        <Animated.View
+          style={[
+            styles.container,
+            { backgroundColor: theme.cardBackground },
+            animatedStyle,
+          ]}
+        >
+          <TouchableOpacity
+            onPress={handleToggle}
+            style={[
+              styles.checkbox,
+              {
+                borderColor: todo.completed
+                  ? theme.checkboxChecked
+                  : theme.checkboxBorder,
+                backgroundColor: todo.completed
+                  ? theme.checkboxChecked
+                  : "transparent",
+              },
+            ]}
+            activeOpacity={0.7}
+          >
+            {todo.completed && <Text style={styles.checkmark}>✓</Text>}
+          </TouchableOpacity>
+
+          <View style={styles.contentContainer}>
+            {isEditing ? (
+              <>
+                <TextInput
+                  style={[
+                    styles.editInput,
+                    { color: theme.text, borderColor: theme.border },
+                  ]}
+                  value={editTitle}
+                  onChangeText={setEditTitle}
+                  autoFocus
+                />
+                <TextInput
+                  style={[
+                    styles.editDescriptionInput,
+                    { color: theme.textSecondary, borderColor: theme.border },
+                  ]}
+                  value={editDescription}
+                  onChangeText={setEditDescription}
+                  placeholder="Description (optional)"
+                  placeholderTextColor={theme.placeholderText}
+                  multiline
+                />
+                <View style={styles.editButtons}>
+                  <TouchableOpacity
+                    onPress={handleCancelEdit}
+                    style={styles.editButton}
+                  >
+                    <Text
+                      style={[
+                        styles.editButtonText,
+                        { color: theme.textSecondary },
+                      ]}
+                    >
+                      Cancel
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleSaveEdit}
+                    style={[
+                      styles.editButton,
+                      { backgroundColor: theme.primary },
+                    ]}
+                  >
+                    <Text style={[styles.editButtonText, { color: "#FFF" }]}>
+                      Save
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
+              <>
+                <Text
+                  style={[
+                    styles.title,
+                    {
+                      color: theme.text,
+                      textDecorationLine: todo.completed
+                        ? "line-through"
+                        : "none",
+                      opacity: todo.completed ? 0.5 : 1,
+                    },
+                  ]}
+                >
+                  {todo.title}
+                </Text>
+                {todo.description && (
+                  <Text
+                    style={[
+                      styles.description,
+                      {
+                        color: theme.textSecondary,
+                        opacity: todo.completed ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    {todo.description}
+                  </Text>
+                )}
+              </>
+            )}
+          </View>
+
+          {!isEditing && (
+            <View style={styles.actions}>
+              <TouchableOpacity
+                onPress={() => setIsEditing(true)}
+                style={styles.actionButton}
+              >
+                <Text style={{ fontSize: 18 }}>✏️</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </Animated.View>
+      </GestureDetector>
+
+      <TouchableOpacity
+        style={[styles.deleteButton, { backgroundColor: theme.danger }]}
+        onPress={handleDelete}
+      >
+        <Text style={styles.deleteText}>🗑️</Text>
+      </TouchableOpacity>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  wrapper: {
+    marginBottom: SPACING.md,
+    marginHorizontal: SPACING.lg,
+  },
+  container: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: SPACING.lg,
+    borderRadius: BORDER_RADIUS.lg,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: SPACING.md,
+  },
+  checkmark: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "bold",
+  },
+  contentContainer: {
+    flex: 1,
+  },
+  title: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: "500",
+    marginBottom: 2,
+  },
+  description: {
+    fontSize: FONT_SIZES.sm,
+    marginTop: SPACING.xs,
+  },
+  actions: {
+    flexDirection: "row",
+    marginLeft: SPACING.sm,
+  },
+  actionButton: {
+    padding: SPACING.xs,
+  },
+  deleteButton: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 80,
+    justifyContent: "center",
+    alignItems: "center",
+    borderTopRightRadius: BORDER_RADIUS.lg,
+    borderBottomRightRadius: BORDER_RADIUS.lg,
+  },
+  deleteText: {
+    fontSize: 24,
+  },
+  editInput: {
+    fontSize: FONT_SIZES.md,
+    borderWidth: 1,
+    borderRadius: BORDER_RADIUS.sm,
+    padding: SPACING.sm,
+    marginBottom: SPACING.sm,
+  },
+  editDescriptionInput: {
+    fontSize: FONT_SIZES.sm,
+    borderWidth: 1,
+    borderRadius: BORDER_RADIUS.sm,
+    padding: SPACING.sm,
+    marginBottom: SPACING.sm,
+    minHeight: 60,
+  },
+  editButtons: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: SPACING.sm,
+  },
+  editButton: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: BORDER_RADIUS.sm,
+  },
+  editButtonText: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: "600",
+  },
+});
+
+
+constants/theme.ts
+// constants/theme.ts
+
+export const COLORS = {
+  light: {
+    primary: "#6C63FF",
+    primaryDark: "#5850E6",
+    background: "#F8F9FE",
+    cardBackground: "#FFFFFF",
+    text: "#2D3748",
+    textSecondary: "#718096",
+    border: "#E2E8F0",
+    checkboxBorder: "#CBD5E0",
+    checkboxChecked: "#6C63FF",
+    danger: "#F56565",
+    success: "#48BB78",
+    shadow: "#000000",
+    inputBackground: "#FFFFFF",
+    placeholderText: "#A0AEC0",
+    gradient1: "#E9D5FF",
+    gradient2: "#BFDBFE",
+  },
+  dark: {
+    primary: "#8B7FF4",
+    primaryDark: "#7C70E0",
+    background: "#0F0F23",
+    cardBackground: "#1A1A2E",
+    text: "#F7FAFC",
+    textSecondary: "#A0AEC0",
+    border: "#2D3748",
+    checkboxBorder: "#4A5568",
+    checkboxChecked: "#8B7FF4",
+    danger: "#FC8181",
+    success: "#68D391",
+    shadow: "#000000",
+    inputBackground: "#2D3748",
+    placeholderText: "#718096",
+    gradient1: "#1A1A2E",
+    gradient2: "#2D1B69",
+  },
+};
+
+export const SPACING = {
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 20,
+  xxl: 24,
+  xxxl: 32,
+};
+
+export const FONT_SIZES = {
+  xs: 10,
+  sm: 12,
+  md: 14,
+  lg: 16,
+  xl: 18,
+  xxl: 20,
+  xxxl: 24,
+  title: 28,
+};
+
+export const BORDER_RADIUS = {
+  sm: 6,
+  md: 10,
+  lg: 14,
+  xl: 20,
+  full: 9999,
+};
+
+export const SHADOWS = {
+  light: {
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  dark: {
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+};
+
+export type Theme = typeof COLORS.light;
+export type ThemeMode = "light" | "dark";
+
+
+contexts/ThemeContext.tsx
+// contexts/ThemeContext.tsx
+
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  ReactNode,
+} from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { COLORS, ThemeMode, Theme } from "../constants/theme";
+
+interface ThemeContextType {
+  theme: Theme;
+  themeMode: ThemeMode;
+  toggleTheme: () => void;
+  isDark: boolean;
+}
+
+const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+
+const THEME_STORAGE_KEY = "@todo_app_theme";
+
+export const ThemeProvider: React.FC<{ children: ReactNode }> = ({
+  children,
+}) => {
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Load theme preference on mount
+  useEffect(() => {
+    loadThemePreference();
+  }, []);
+
+  const loadThemePreference = async () => {
+    try {
+      const savedTheme = await AsyncStorage.getItem(THEME_STORAGE_KEY);
+      if (savedTheme === "light" || savedTheme === "dark") {
+        setThemeMode(savedTheme);
+      }
+    } catch (error) {
+      console.error("Error loading theme preference:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const toggleTheme = async () => {
+    const newTheme: ThemeMode = themeMode === "light" ? "dark" : "light";
+    setThemeMode(newTheme);
+
+    try {
+      await AsyncStorage.setItem(THEME_STORAGE_KEY, newTheme);
+    } catch (error) {
+      console.error("Error saving theme preference:", error);
+    }
+  };
+
+  const value: ThemeContextType = {
+    theme: COLORS[themeMode],
+    themeMode,
+    toggleTheme,
+    isDark: themeMode === "dark",
+  };
+
+  if (isLoading) {
+    return null; // Or a loading screen
+  }
+
+  return (
+    <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
+  );
+};
+
+export const useTheme = (): ThemeContextType => {
+  const context = useContext(ThemeContext);
+  if (!context) {
+    throw new Error("useTheme must be used within ThemeProvider");
+  }
+  return context;
+};
+
+
+convex/_generated
+
+convex/schema.ts
+// convex/schema.ts
+
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  todos: defineTable({
+    title: v.string(),
+    description: v.optional(v.string()),
+    completed: v.boolean(),
+    dueDate: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    order: v.number(),
+  })
+    .index("by_created_at", ["createdAt"])
+    .index("by_order", ["order"])
+    .index("by_completed", ["completed"]),
+});
+
+
+convex/todos.ts
+// convex/todos.ts
+
+import { v } from "convex/values";
+import { mutation, query } from "./_generated/server";
+
+// Get all todos
+export const getTodos = query({
+  handler: async (ctx) => {
+    const todos = await ctx.db.query("todos").order("desc").collect();
+
+    return todos.sort((a, b) => a.order - b.order);
+  },
+});
+
+// Get todo by ID
+export const getTodoById = query({
+  args: { id: v.id("todos") },
+  handler: async (ctx, args) => {
+    return await ctx.db.get(args.id);
+  },
+});
+
+// Create todo
+export const createTodo = mutation({
+  args: {
+    title: v.string(),
+    description: v.optional(v.string()),
+    dueDate: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+
+    // Get the highest order number
+    const todos = await ctx.db.query("todos").collect();
+    const maxOrder =
+      todos.length > 0 ? Math.max(...todos.map((t) => t.order)) : 0;
+
+    const todoId = await ctx.db.insert("todos", {
+      title: args.title,
+      description: args.description,
+      dueDate: args.dueDate,
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+      order: maxOrder + 1,
+    });
+
+    return todoId;
+  },
+});
+
+// Update todo
+export const updateTodo = mutation({
+  args: {
+    id: v.id("todos"),
+    title: v.optional(v.string()),
+    description: v.optional(v.string()),
+    dueDate: v.optional(v.string()),
+    completed: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const { id, ...updates } = args;
+
+    await ctx.db.patch(id, {
+      ...updates,
+      updatedAt: Date.now(),
+    });
+
+    return id;
+  },
+});
+
+// Toggle todo completion
+export const toggleTodo = mutation({
+  args: { id: v.id("todos") },
+  handler: async (ctx, args) => {
+    const todo = await ctx.db.get(args.id);
+    if (!todo) throw new Error("Todo not found");
+
+    await ctx.db.patch(args.id, {
+      completed: !todo.completed,
+      updatedAt: Date.now(),
+    });
+
+    return args.id;
+  },
+});
+
+// Delete todo
+export const deleteTodo = mutation({
+  args: { id: v.id("todos") },
+  handler: async (ctx, args) => {
+    await ctx.db.delete(args.id);
+    return args.id;
+  },
+});
+
+// Update todos order (for drag and drop)
+export const updateTodosOrder = mutation({
+  args: {
+    updates: v.array(
+      v.object({
+        id: v.id("todos"),
+        order: v.number(),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    for (const update of args.updates) {
+      await ctx.db.patch(update.id, {
+        order: update.order,
+        updatedAt: Date.now(),
+      });
+    }
+  },
+});
+
+// Search todos
+export const searchTodos = query({
+  args: { searchTerm: v.string() },
+  handler: async (ctx, args) => {
+    const todos = await ctx.db.query("todos").collect();
+
+    if (!args.searchTerm) return todos.sort((a, b) => a.order - b.order);
+
+    const searchLower = args.searchTerm.toLowerCase();
+    return todos
+      .filter(
+        (todo) =>
+          todo.title.toLowerCase().includes(searchLower) ||
+          (todo.description &&
+            todo.description.toLowerCase().includes(searchLower))
+      )
+      .sort((a, b) => a.order - b.order);
+  },
+});
+
+
+types/index.ts
+// types/index.ts
+
+import { Id } from "../convex/_generated/dataModel";
+
+export interface Todo {
+  _id: Id<"todos">;
+  _creationTime: number;
+  title: string;
+  description?: string;
+  completed: boolean;
+  dueDate?: string;
+  createdAt: number;
+  updatedAt: number;
+  order: number;
+}
+
+export type FilterType = "all" | "active" | "completed";
+
+export interface TodoInputProps {
+  onAddTodo: (title: string, description?: string, dueDate?: string) => void;
+  isLoading?: boolean;
+}
+
+export interface TodoItemProps {
+  todo: Todo;
+  onToggle: (id: Id<"todos">) => void;
+  onDelete: (id: Id<"todos">) => void;
+  onEdit: (id: Id<"todos">, title: string, description?: string) => void;
+}
+
+
+.env
+EXPO_PUBLIC_CONVEX_URL=https://capable-jay-888.convex.cloud
+
+.env.local
+# Deployment used by `npx convex dev`
+CONVEX_DEPLOYMENT=local:local-inengiyeemmanuel-todo_app_1_64f9e # team: inengiyeemmanuel, project: todo-app-1-64f9e
+
+EXPO_PUBLIC_CONVEX_URL=http://127.0.0.1:3210
+
+
+package.json
+{
+  "name": "todo-app",
+  "version": "1.0.0",
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "convex": "npx convex dev",
+    "build:android": "eas build -p android",
+    "build:ios": "eas build -p ios",
+    "lint": "eslint .",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "^2.2.0",
+    "convex": "^1.28.2",
+    "expo": "~54.0.20",
+    "expo-constants": "~18.0.10",
+    "expo-haptics": "^15.0.7",
+    "expo-linear-gradient": "^15.0.7",
+    "expo-linking": "~8.0.8",
+    "expo-router": "~6.0.14",
+    "expo-status-bar": "~3.0.8",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-gesture-handler": "^2.29.1",
+    "react-native-reanimated": "^4.1.3",
+    "react-native-safe-area-context": "~5.6.0",
+    "react-native-screens": "~4.16.0",
+    "react-native-web": "^0.21.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.1.0",
+    "typescript": "~5.9.2"
+  },
+  "private": true
+}
